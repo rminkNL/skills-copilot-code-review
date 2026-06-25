@@ -1,4 +1,28 @@
 document.addEventListener("DOMContentLoaded", () => {
+  // Network configuration
+  const FETCH_TIMEOUT = 10000; // 10 seconds timeout for API calls
+
+  // Utility function for fetch with timeout
+  async function fetchWithTimeout(url, options = {}, timeout = FETCH_TIMEOUT) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeout);
+
+    try {
+      const response = await fetch(url, {
+        ...options,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      return response;
+    } catch (error) {
+      clearTimeout(timeoutId);
+      if (error.name === "AbortError") {
+        throw new Error("Request timed out. Please try again.");
+      }
+      throw error;
+    }
+  }
+
   // DOM elements
   const activitiesList = document.getElementById("activities-list");
   const messageDiv = document.getElementById("message");
@@ -120,7 +144,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // Validate user session with the server
   async function validateUserSession(username) {
     try {
-      const response = await fetch(
+      const response = await fetchWithTimeout(
         `/auth/check-session?username=${encodeURIComponent(username)}`
       );
 
@@ -137,6 +161,10 @@ document.addEventListener("DOMContentLoaded", () => {
       updateAuthUI();
     } catch (error) {
       console.error("Error validating session:", error);
+      // Don't immediately logout - might be a network issue
+      if (error.message.includes("timed out")) {
+        showMessage("Session validation timed out. Please refresh the page.", "warning");
+      }
     }
   }
 
@@ -169,7 +197,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // Login function
   async function login(username, password) {
     try {
-      const response = await fetch(
+      const response = await fetchWithTimeout(
         `/auth/login?username=${encodeURIComponent(
           username
         )}&password=${encodeURIComponent(password)}`,
@@ -197,7 +225,10 @@ document.addEventListener("DOMContentLoaded", () => {
       return true;
     } catch (error) {
       console.error("Error during login:", error);
-      showLoginMessage("Login failed. Please try again.", "error");
+      const errorMsg = error.message.includes("timed out")
+        ? "Login request timed out. Please check your connection and try again."
+        : "Login failed. Please try again.";
+      showLoginMessage(errorMsg, "error");
       return false;
     }
   }
@@ -394,7 +425,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
       const queryString =
         queryParams.length > 0 ? `?${queryParams.join("&")}` : "";
-      const response = await fetch(`/activities${queryString}`);
+      const response = await fetchWithTimeout(`/activities${queryString}`);
+
+      if (!response.ok) {
+        throw new Error(`Server error: ${response.status}`);
+      }
+
       const activities = await response.json();
 
       // Save the activities data
@@ -403,9 +439,15 @@ document.addEventListener("DOMContentLoaded", () => {
       // Apply search and filter, and handle weekend filter in client
       displayFilteredActivities();
     } catch (error) {
-      activitiesList.innerHTML =
-        "<p>Failed to load activities. Please try again later.</p>";
       console.error("Error fetching activities:", error);
+      let errorMessage = "Failed to load activities. Please try again later.";
+      if (error.message.includes("timed out")) {
+        errorMessage = "Request timed out. Check your connection and refresh the page.";
+      } else if (error instanceof SyntaxError) {
+        errorMessage = "Failed to parse server response. Please refresh the page.";
+      }
+      activitiesList.innerHTML =
+        `<p style="color: var(--error); padding: 12px;">${errorMessage}</p>`;
     }
   }
 
@@ -771,7 +813,7 @@ document.addEventListener("DOMContentLoaded", () => {
       `Are you sure you want to unregister ${email} from ${activity}?`,
       async () => {
         try {
-          const response = await fetch(
+          const response = await fetchWithTimeout(
             `/activities/${encodeURIComponent(
               activity
             )}/unregister?email=${encodeURIComponent(
@@ -792,7 +834,10 @@ document.addEventListener("DOMContentLoaded", () => {
             showMessage(result.detail || "An error occurred", "error");
           }
         } catch (error) {
-          showMessage("Failed to unregister. Please try again.", "error");
+          const errorMsg = error.message.includes("timed out")
+            ? "Request timed out. Please try again."
+            : "Failed to unregister. Please try again.";
+          showMessage(errorMsg, "error");
           console.error("Error unregistering:", error);
         }
       }
@@ -828,7 +873,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const activity = activityInput.value;
 
     try {
-      const response = await fetch(
+      const response = await fetchWithTimeout(
         `/activities/${encodeURIComponent(
           activity
         )}/signup?email=${encodeURIComponent(
@@ -850,7 +895,10 @@ document.addEventListener("DOMContentLoaded", () => {
         showMessage(result.detail || "An error occurred", "error");
       }
     } catch (error) {
-      showMessage("Failed to sign up. Please try again.", "error");
+      const errorMsg = error.message.includes("timed out")
+        ? "Request timed out. Please try again."
+        : "Failed to sign up. Please try again.";
+      showMessage(errorMsg, "error");
       console.error("Error signing up:", error);
     }
   });
